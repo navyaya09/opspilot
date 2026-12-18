@@ -1,0 +1,94 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opspilot-agent-config
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: opspilot-agent
+    app.kubernetes.io/part-of: opspilot
+data:
+  # Defaults; any of these can be overridden from .env (the Secret is loaded after this).
+  LLM_PROVIDER: groq
+  LLM_MODEL: openai/gpt-oss-120b
+  PROMETHEUS_URL: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+  K8S_NAMESPACE: opspilot
+  TARGET_DEPLOYMENT: orders
+  CONFIDENCE_THRESHOLD: "0.6"
+  LOG_LEVEL: INFO
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opspilot-agent
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: opspilot-agent
+    app.kubernetes.io/part-of: opspilot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opspilot-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: opspilot-agent
+        app.kubernetes.io/part-of: opspilot
+    spec:
+      serviceAccountName: opspilot-agent
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: agent
+          image: opspilot-agent:dev # built locally, loaded with `kind load`
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: opspilot-agent-config
+            # Created from your local .env by `make agent-secret`; never committed.
+            - secretRef:
+                name: opspilot-agent-env
+          env:
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: opspilot-secrets, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: opspilot-secrets, key: POSTGRES_PASSWORD } }
+            # Same Postgres server as the orders service, separate "agent" database
+            # (the agent creates it on first start).
+            - name: DATABASE_URL
+              value: postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/agent
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opspilot-agent
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: opspilot-agent
+    app.kubernetes.io/part-of: opspilot
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: opspilot-agent
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 30880 # localhost:8080 on clusters created with the current kind-config.yaml

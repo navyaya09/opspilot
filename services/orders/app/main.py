@@ -9,10 +9,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.routing import Match
 
 from app import db, models  # noqa: F401  (models registers the tables on Base.metadata)
+from app.chaos import SIMULATED_APP_ERROR, SIMULATED_DB_ERROR
 from app.chaos import state as chaos
 from app.config import settings
 from app.logging_config import configure_logging
@@ -68,7 +69,19 @@ def route_template(request: Request) -> str:
     return partial or UNMATCHED
 
 
-async def apply_chaos() -> tuple[Response | None, list[str]]:
+def database_unavailable(request_id: str, path: str, error: str) -> JSONResponse:
+    """Shared by real database failures and the simulated outage, so both look identical."""
+    logger.error("database error", extra={"request_id": request_id, "path": path, "error": error})
+    return JSONResponse({"detail": "database unavailable"}, status_code=503)
+
+
+@app.exception_handler(OperationalError)
+async def handle_database_error(request: Request, exc: OperationalError) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", "")
+    return database_unavailable(request_id, request.url.path, str(exc).splitlines()[0])
+
+
+async def apply_chaos(request_id: str, path: str) -> tuple[Response | None, list[str]]:
     """Apply active faults. Returns a short-circuit response (or None) and the faults applied."""
     cfg = chaos.config
     applied: list[str] = []
@@ -80,10 +93,14 @@ async def apply_chaos() -> tuple[Response | None, list[str]]:
         applied.append("memory_leak")
     if cfg.db_down:
         applied.append("db_down")
-        return JSONResponse({"detail": "database unavailable"}, status_code=503), applied
+        return database_unavailable(request_id, path, SIMULATED_DB_ERROR), applied
     if chaos.should_fail():
         applied.append("errors")
-        return JSONResponse({"detail": "injected failure"}, status_code=500), applied
+        logger.error(
+            "unhandled error",
+            extra={"request_id": request_id, "path": path, "error": SIMULATED_APP_ERROR},
+        )
+        return JSONResponse({"detail": "internal server error"}, status_code=500), applied
     return None, applied
 
 
@@ -99,7 +116,7 @@ async def observe_requests(request: Request, call_next) -> Response:
     response: Response | None = None
     try:
         if not is_chaos_exempt(path):
-            response, faults = await apply_chaos()
+            response, faults = await apply_chaos(request_id, path)
         if response is None:
             response = await call_next(request)
     except Exception:

@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import db
+from app.chaos import SIMULATED_DB_ERROR
 from app.chaos import state as chaos
 from app.config import settings
 from app.metrics import ORDERS_CREATED, ORDERS_REJECTED
@@ -33,17 +34,18 @@ def health() -> dict:
 @router.get("/ready")
 def ready() -> JSONResponse:
     """Readiness: the service can reach its database."""
-    if chaos.config.db_down:
-        return JSONResponse(
-            {"status": "unavailable", "database": "down (chaos)"},
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
     try:
-        db.init_schema()  # no-op once done; finishes setup if the DB was down at startup
-        with db.engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
+        if chaos.config.db_down:
+            error = SIMULATED_DB_ERROR  # simulated outage: same log line and response as a real one
+        else:
+            db.init_schema()  # no-op once done; finishes setup if the DB was down at startup
+            with db.engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            error = None
     except SQLAlchemyError as exc:
-        logger.warning("readiness check failed", extra={"error": str(exc).splitlines()[0]})
+        error = str(exc).splitlines()[0]
+    if error:
+        logger.warning("readiness check failed", extra={"error": error})
         return JSONResponse(
             {"status": "unavailable", "database": "unreachable"},
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -44,6 +44,29 @@ jobs:
       - name: Run tests
         run: pytest
 
+  test-agent:
+    name: Test agent
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/agent
+    # No services or secrets: Prometheus, Kubernetes, the LLM and GitHub are faked and incidents
+    # are stored in in-memory SQLite.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/agent/requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: pytest
+
   docker:
     name: Build image
     needs: test

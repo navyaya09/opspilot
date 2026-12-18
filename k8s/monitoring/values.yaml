@@ -27,6 +27,47 @@ grafana:
       label: grafana_dashboard
       labelValue: "1"
 
+alertmanager:
+  # Replaces the chart's default config: same inhibit rules and Watchdog route, plus a route that
+  # sends OpsPilot's alerts (label team="opspilot") to the agent's webhook.
+  config:
+    global:
+      resolve_timeout: 5m
+    inhibit_rules:
+      - source_matchers: ['severity = critical']
+        target_matchers: ['severity =~ warning|info']
+        equal: ['namespace', 'alertname']
+      - source_matchers: ['severity = warning']
+        target_matchers: ['severity = info']
+        equal: ['namespace', 'alertname']
+      - source_matchers: ['alertname = InfoInhibitor']
+        target_matchers: ['severity = info']
+        equal: ['namespace']
+      - target_matchers: ['alertname = InfoInhibitor']
+    route:
+      group_by: ['namespace']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      receiver: 'null'
+      routes:
+        - receiver: 'null'
+          matchers: ['alertname = "Watchdog"']
+        - receiver: opspilot-agent
+          matchers: ['team = "opspilot"']
+          group_by: ['alertname']
+          group_wait: 10s # start investigating soon after an alert fires
+          group_interval: 1m
+          repeat_interval: 1h # repeats are de-duplicated by the agent anyway
+    receivers:
+      - name: 'null'
+      - name: opspilot-agent
+        webhook_configs:
+          - url: http://opspilot-agent.opspilot.svc.cluster.local:8080/webhook/alertmanager
+            send_resolved: false
+    templates:
+      - '/etc/alertmanager/config/*.tmpl'
+
 # Built-in alerts that are false positives on a local kind cluster. Removing them keeps the
 # alert stream clean for the Phase 3 agent.
 defaultRules:

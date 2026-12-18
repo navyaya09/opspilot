@@ -13,7 +13,7 @@ runtime. Later phases build the monitoring, deployment and incident-response too
 |-------|-------|--------|
 | 1 | Orders service with tests, Docker and CI | ✅ done |
 | 2 | Kubernetes (kind locally; k3s on AWS in Phase 4) + Prometheus + Grafana + alerts | ✅ done |
-| 3 | AI agent: alert → logs and metrics → LangGraph + RAG → root-cause report → GitHub issue | planned |
+| 3 | AI agent: alert → logs and metrics → LangGraph + RAG → root-cause report → GitHub issue | ✅ done |
 | 4 | AWS infrastructure with Terraform, deployed via GitHub Actions | planned |
 | 5 | Benchmark: inject failures and measure diagnosis accuracy | planned |
 | 6 | Docs, architecture diagram and demo | planned |
@@ -204,3 +204,115 @@ An alert is *pending* while its condition holds but its `for:` duration hasn't p
 *firing* after that. Firing alerts are also forwarded to Alertmanager (not exposed on localhost;
 use `kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093` to view it).
 Phase 3 will route them to the AI agent.
+
+## Phase 3: the AI agent
+
+The agent in [`services/agent`](services/agent) investigates every OpsPilot alert. It collects
+metrics, logs and Kubernetes state, retrieves the matching runbook, asks an LLM for a structured
+root-cause diagnosis, stores the incident and (optionally) opens a GitHub issue.
+
+### How it works
+
+```mermaid
+flowchart TD
+  am([Alertmanager webhook]) --> parse_alert
+  manual([POST /investigate]) --> parse_alert
+  parse_alert --> gather_metrics[gather_metrics<br/>PromQL: error rate, p95, memory,<br/>ready replicas, restarts]
+  gather_metrics --> gather_logs[gather_logs<br/>pod logs, errors first, trimmed]
+  gather_logs --> gather_k8s[gather_k8s<br/>pod status, OOMKilled, events]
+  gather_k8s --> retrieve_runbooks[retrieve_runbooks<br/>BM25 over runbooks/*.md]
+  retrieve_runbooks --> diagnose[diagnose<br/>LLM -> JSON diagnosis]
+  diagnose -->|"confidence < 0.6<br/>(first attempt only)"| widen_window[widen_window<br/>15 -> 60 minutes]
+  widen_window --> gather_metrics
+  diagnose -->|otherwise| report[report<br/>save incident, GitHub issue]
+```
+
+- **Trigger:** Alertmanager sends every alert labelled `team="opspilot"` to
+  `POST /webhook/alertmanager`. The agent replies `202` and investigates in the background. One
+  alert firing (name + fingerprint + start time) becomes exactly one incident, so Alertmanager's
+  repeat notifications are ignored.
+- **Diagnosis:** `root_cause_category` (`app_errors`, `high_latency`, `memory_leak`,
+  `database_unavailable`, `oom_crash_loop` or `unknown`), `summary`, `confidence` (0-1),
+  `evidence`, `suggested_fix` and `runbook_used`. If confidence is below 0.6, the agent looks
+  again once over a 60-minute window before reporting.
+- **Fair by design:** the agent never sees the fault-injection settings. It doesn't query the
+  `chaos_fault_active` metric, and it drops chaos log lines, `/admin` requests and the
+  per-request `chaos` field from its evidence. Simulated faults also log exactly what the real
+  failures would, so the agent has to diagnose from symptoms. `tests/test_chaos_exclusion.py`
+  checks this end to end.
+- **LLM:** `LLM_PROVIDER=groq` (default) or `ollama`, with `LLM_MODEL` to choose the model. The
+  default is `openai/gpt-oss-120b`, because Groq currently offers no Llama chat model. Use
+  `LLM_PROVIDER=ollama LLM_MODEL=llama3.1:8b` to run a Llama model locally.
+- **Storage:** incidents go to a separate `agent` database on the same Postgres, including the
+  exact prompt and evidence each diagnosis was based on.
+- **Permissions:** the agent's ServiceAccount can only read pods, pod logs, events and
+  deployments in the `opspilot` namespace ([`k8s/agent/rbac.yaml`](k8s/agent/rbac.yaml)).
+
+| Endpoint | |
+|----------|-|
+| `GET /` | HTML list of incidents and their diagnoses |
+| `GET /incidents`, `GET /incidents/{id}` | Incidents as JSON (the detail view includes the evidence and prompt) |
+| `POST /investigate` `{"alert": "HighErrorRate"}` | Investigate now and return the diagnosis. Add `"open_issue": true` to also open a GitHub issue. |
+| `POST /webhook/alertmanager` | Alertmanager webhook receiver |
+
+### Running it
+
+Create `.env` in the project root (it is gitignored and never committed):
+
+```bash
+GROQ_API_KEY=...          # required for LLM_PROVIDER=groq
+GITHUB_TOKEN=...          # optional: open an issue per incident (needs Issues: write)
+GITHUB_REPO=owner/repo    # optional: where to open them
+# LLM_PROVIDER=ollama     # optional overrides
+# LLM_MODEL=llama3.1:8b
+```
+
+```bash
+make up                              # Phase 2 environment, if it isn't running yet
+make agent-up                        # Secret from .env, build + load + deploy the agent, route alerts to it
+make agent-ui                        # http://localhost:8080 (port-forward; clusters created from the
+                                     # current kind-config.yaml expose it directly)
+make investigate ALERT=HighErrorRate # run an investigation now and print the diagnosis
+make agent-logs                      # follow the agent's logs
+```
+
+`make agent-secret` copies only the agent's keys from `.env` into the `opspilot-agent-env`
+Secret and never prints their values.
+
+To watch it work, break something and wait for the alert:
+
+```bash
+make traffic &          # keep requests flowing
+make chaos-errors       # HighErrorRate fires after ~2 min; the incident appears seconds later
+make chaos-reset
+make chaos-db-down      # ServiceNotReady fires after ~2.5 min
+make chaos-reset
+```
+
+### Example incident report
+
+A real diagnosis from the end-to-end test: the simulated database outage, triggered by
+`ServiceNotReady`. It arrived 11 seconds after the alert fired, and the investigation took 4 seconds.
+
+> **ServiceNotReady → `database_unavailable` (97% confidence)** · runbook: `database-unavailable.md`
+>
+> The orders pods cannot connect to the Postgres database (connection refused), causing
+> readiness probes to return 503 and the deployment to have 0 ready replicas. The database
+> connection failures appear in logs and readiness events, while pods remain running without
+> restarts.
+>
+> **Evidence**
+> - ERROR "database error" psycopg.OperationalError connection refused to postgres:5432
+> - WARNING "readiness check failed" psycopg.OperationalError connection refused to postgres:5432
+> - Readiness probe failed: HTTP probe failed with statuscode: 503 (x24)
+> - ready_replicas dropped from 2 to 0 as readiness probes failed
+> - requests_by_status shows 503 responses (71x) and 0 ready pods
+>
+> **Suggested fix:** Verify the Postgres pod status (`kubectl -n opspilot get pods -l
+> app.kubernetes.io/name=postgres`); if it is down or restarting, restart it or check its logs.
+> Ensure the `postgres` Service resolves to a ready endpoint, and check the credentials in the
+> `opspilot-secrets` Secret. Once the database is reachable, the orders pods pass readiness again.
+> Consider a Postgres replica and connection retries.
+
+In the same test, 50% injected application errors produced `HighErrorRate → app_errors`
+(93% confidence).

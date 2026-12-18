@@ -21,6 +21,7 @@ spec:
             ) > 0.05
           for: 1m
           labels:
+            team: opspilot # routes the alert to the OpsPilot agent
             severity: critical
             service: orders
           annotations:
@@ -34,6 +35,7 @@ spec:
             ) > 1
           for: 2m
           labels:
+            team: opspilot # routes the alert to the OpsPilot agent
             severity: warning
             service: orders
           annotations:
@@ -43,6 +45,7 @@ spec:
         - alert: PodRestarting
           expr: increase(kube_pod_container_status_restarts_total{namespace="opspilot"}[10m]) > 0
           labels:
+            team: opspilot # routes the alert to the OpsPilot agent
             severity: warning
           annotations:
             summary: "Container {{ $labels.container }} in {{ $labels.pod }} restarted"
@@ -56,6 +59,7 @@ spec:
               < sum by (namespace, deployment) (kube_deployment_spec_replicas{namespace="opspilot"})
           for: 2m
           labels:
+            team: opspilot # routes the alert to the OpsPilot agent
             severity: critical
           annotations:
             summary: "Deployment {{ $labels.deployment }} has unavailable replicas"
@@ -66,6 +70,7 @@ spec:
           expr: deriv(process_resident_memory_bytes{namespace="opspilot", job="orders"}[5m]) > 1048576 / 60
           for: 5m
           labels:
+            team: opspilot # routes the alert to the OpsPilot agent
             severity: warning
             service: orders
           annotations:

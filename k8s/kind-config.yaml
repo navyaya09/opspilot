@@ -14,3 +14,6 @@ nodes:
       - containerPort: 30090 # Prometheus (NodePort, set in monitoring/values.yaml)
         hostPort: 9090
         listenAddress: "127.0.0.1"
+      - containerPort: 30880 # OpsPilot agent UI/API (NodePort, set in agent/agent.yaml)
+        hostPort: 8080
+        listenAddress: "127.0.0.1"

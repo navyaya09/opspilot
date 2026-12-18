@@ -9,6 +9,15 @@ from app.schemas import ChaosConfig, ChaosStatus
 # Safety cap so a forgotten leak cannot exhaust the host; container limits will usually bite first.
 MAX_LEAK_BYTES = 512 * 1024 * 1024
 
+# What the simulated faults write to the logs. They copy the real failures exactly, so logs and
+# metrics can't tell a simulated fault from a real one (this keeps the Phase 3/5 agent benchmark
+# fair). The per-request "chaos" log field is the only marker, kept for humans.
+SIMULATED_DB_ERROR = (
+    "(psycopg.OperationalError) connection failed: connection to server at \"postgres\", "
+    "port 5432 failed: Connection refused"
+)
+SIMULATED_APP_ERROR = "RuntimeError: unexpected error while processing request"
+
 
 class ChaosState:
     def __init__(self) -> None:

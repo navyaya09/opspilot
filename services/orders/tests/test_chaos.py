@@ -99,9 +99,30 @@ def test_db_down_fails_business_endpoints_and_readiness(client, chaos_headers):
     assert client.post("/orders", json={"product_id": 1, "quantity": 1}).status_code == 503
     ready = client.get("/ready")
     assert ready.status_code == 503
-    assert ready.json()["database"] == "down (chaos)"
+    assert ready.json() == {"status": "unavailable", "database": "unreachable"}  # same as real
     assert client.get("/health").status_code == 200
     assert fault_gauge("db_down") == 1
+
+
+def test_simulated_faults_look_like_real_failures(client, chaos_headers, caplog):
+    """Responses and log messages must not reveal that a fault was injected."""
+    client.post("/admin/chaos", json={"error_rate": 1.0}, headers=chaos_headers)
+    with caplog.at_level("INFO"):
+        response = client.get("/products")
+    assert response.json() == {"detail": "internal server error"}
+    assert "unhandled error" in caplog.messages
+
+    client.post("/admin/chaos", json={"db_down": True}, headers=chaos_headers)
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        response = client.get("/products")
+        client.get("/ready")
+    assert response.json() == {"detail": "database unavailable"}
+    assert {"database error", "readiness check failed"} <= set(caplog.messages)
+    for record in caplog.records:
+        if record.getMessage() != "request":  # request lines carry the chaos field on purpose
+            assert "chaos" not in record.getMessage().lower()
+            assert "chaos" not in str(getattr(record, "error", "")).lower()
 
 
 def test_delete_resets_everything(client, chaos_headers):

@@ -1,0 +1,42 @@
+# The agent may only read: pods, their logs, events and deployments in the opspilot namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opspilot-agent
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: opspilot-agent
+    app.kubernetes.io/part-of: opspilot
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opspilot-agent-readonly
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: opspilot-agent
+    app.kubernetes.io/part-of: opspilot
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opspilot-agent-readonly
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: opspilot-agent
+    app.kubernetes.io/part-of: opspilot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opspilot-agent-readonly
+subjects:
+  - kind: ServiceAccount
+    name: opspilot-agent
+    namespace: opspilot

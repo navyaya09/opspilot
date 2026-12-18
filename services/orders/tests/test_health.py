@@ -45,6 +45,19 @@ def test_ready_reports_unreachable_database(client, monkeypatch):
     assert response.json() == {"status": "unavailable", "database": "unreachable"}
 
 
+def test_database_error_during_request_returns_503(client, monkeypatch):
+    def broken_session():
+        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+
+    app.dependency_overrides[db.get_db] = broken_session
+    try:
+        response = client.get("/products")
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 503
+    assert response.json() == {"detail": "database unavailable"}
+
+
 def test_starts_without_database_and_recovers(monkeypatch):
     real_engine = db.engine
     monkeypatch.setattr(db, "_schema_ready", False)
