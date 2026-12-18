@@ -17,7 +17,7 @@ variable "availability_zone" {
 }
 
 variable "vpc_cidr" {
-  description = "CIDR block of the VPC."
+  description = "CIDR block of the VPC. Must not overlap k3s_cluster_cidr or k3s_service_cidr."
   type        = string
   default     = "10.42.0.0/16"
 }
@@ -44,6 +44,21 @@ variable "k3s_channel" {
   description = "k3s release channel installed by user_data (stable, latest, or a version channel such as v1.37)."
   type        = string
   default     = "stable"
+}
+
+# k3s defaults to 10.42.0.0/16 for pods and 10.43.0.0/16 for services. The VPC uses 10.42.0.0/16, and
+# its DNS resolver (VPC base + 2 = 10.42.0.2) then becomes a pod address: pods can't resolve
+# internet names. Hence explicit, non-overlapping ranges.
+variable "k3s_cluster_cidr" {
+  description = "Pod network of the k3s cluster (must not overlap vpc_cidr)."
+  type        = string
+  default     = "10.52.0.0/16"
+}
+
+variable "k3s_service_cidr" {
+  description = "Service network of the k3s cluster (must not overlap vpc_cidr). Cluster DNS is its .10 address."
+  type        = string
+  default     = "10.53.0.0/16"
 }
 
 variable "helm_version" {

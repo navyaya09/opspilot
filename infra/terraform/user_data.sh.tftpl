@@ -13,7 +13,8 @@ systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service
 snap install aws-cli --classic
 
 # --- k3s: Traefik disabled (nothing is exposed; access is via SSM port forwarding) ---
-curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL="${k3s_channel}" INSTALL_K3S_EXEC="server --disable traefik" sh -
+# Pod/service ranges are set explicitly so they don't overlap the VPC (see variables.tf).
+curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL="${k3s_channel}" INSTALL_K3S_EXEC="server --disable traefik --cluster-cidr ${k3s_cluster_cidr} --service-cidr ${k3s_service_cidr}" sh -
 until /usr/local/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes >/dev/null 2>&1; do sleep 3; done
 
 # --- Helm ---

@@ -40,7 +40,6 @@ output "github_actions_variables" {
   value = var.enable_github_deploy ? {
     AWS_DEPLOY_ROLE_ARN = aws_iam_role.github_deploy[0].arn
     AWS_REGION          = var.region
-    AWS_INSTANCE_ID     = aws_instance.k3s.id
     AWS_DEPLOY_BUCKET   = aws_s3_bucket.deploy.bucket
     ECR_REGISTRY        = local.ecr_registry
   } : null

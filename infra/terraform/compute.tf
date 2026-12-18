@@ -31,11 +31,15 @@ resource "aws_instance" "k3s" {
   }
 
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
-    region       = var.region
-    registry     = local.ecr_registry
-    k3s_channel  = var.k3s_channel
-    helm_version = var.helm_version
+    region           = var.region
+    registry         = local.ecr_registry
+    k3s_channel      = var.k3s_channel
+    k3s_cluster_cidr = var.k3s_cluster_cidr
+    k3s_service_cidr = var.k3s_service_cidr
+    helm_version     = var.helm_version
   })
+  # user_data only runs on first boot, so a changed bootstrap needs a new instance.
+  user_data_replace_on_change = true
 
   tags = { Name = "${var.project}-k3s" }
 

@@ -89,6 +89,12 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
+    sid       = "FindTheNodeByTag"
+    actions   = ["ec2:DescribeInstances"] # read-only; does not support resource-level permissions
+    resources = ["*"]
+  }
+
+  statement {
     sid       = "ReadCommandResults"
     actions   = ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"]
     resources = ["*"] # these actions do not support resource-level permissions

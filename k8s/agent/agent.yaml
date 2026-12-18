@@ -38,6 +38,20 @@ spec:
       serviceAccountName: opspilot-agent
       securityContext:
         runAsNonRoot: true
+      initContainers:
+        # Don't start the agent until Postgres accepts connections (it creates its database on
+        # startup; on a fresh cluster Postgres takes a while to initialise its volume).
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -p 5432 -U "$POSTGRES_USER"; do echo waiting for postgres; sleep 2; done
+          env:
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: opspilot-secrets, key: POSTGRES_USER } }
+          securityContext:
+            runAsUser: 70 # the postgres user in the alpine image
       containers:
         - name: agent
           image: opspilot-agent:dev # built locally, loaded with `kind load`

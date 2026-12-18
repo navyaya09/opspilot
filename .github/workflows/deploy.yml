@@ -9,7 +9,8 @@ name: Deploy to AWS
 # refs/heads/main. No AWS keys are stored in GitHub.
 #
 # Repository variables (Settings > Secrets and variables > Actions > Variables), none secret:
-#   AWS_DEPLOY_ROLE_ARN, AWS_REGION, AWS_INSTANCE_ID, AWS_DEPLOY_BUCKET, ECR_REGISTRY
+#   AWS_DEPLOY_ROLE_ARN, AWS_REGION, AWS_DEPLOY_BUCKET, ECR_REGISTRY
+# The node is found by its Name tag (opspilot-k3s), so replacing the instance needs no change here.
 # Values: `terraform -chdir=infra/terraform output github_actions_variables`.
 #
 # Do not add a GitHub "environment" to this job: it changes the OIDC subject claim to
@@ -42,13 +43,12 @@ jobs:
     env:
       TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
       AWS_REGION: ${{ vars.AWS_REGION }}
-      AWS_INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
       AWS_DEPLOY_BUCKET: ${{ vars.AWS_DEPLOY_BUCKET }}
       ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
     steps:
       - name: Check repository variables
         run: |
-          for v in AWS_REGION AWS_INSTANCE_ID AWS_DEPLOY_BUCKET ECR_REGISTRY; do
+          for v in AWS_REGION AWS_DEPLOY_BUCKET ECR_REGISTRY; do
             [ -n "${!v}" ] || { echo "::error::repository variable $v is not set"; exit 1; }
           done
           [ -n "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ] || { echo "::error::repository variable AWS_DEPLOY_ROLE_ARN is not set"; exit 1; }
