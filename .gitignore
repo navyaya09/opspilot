@@ -1,0 +1,10 @@
+CLAUDE.md
+.claude/
+notes.md
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+*.db
+.env

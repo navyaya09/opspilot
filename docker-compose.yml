@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: opspilot
+      POSTGRES_PASSWORD: opspilot
+      POSTGRES_DB: orders
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opspilot -d orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Not published to the host to avoid clashing with a local Postgres.
+    # Uncomment to connect with psql from your machine:
+    # ports:
+    #   - "5432:5432"
+
+  orders:
+    build: ./services/orders
+    environment:
+      DATABASE_URL: postgresql+psycopg://opspilot:opspilot@postgres:5432/orders
+      CHAOS_TOKEN: ${CHAOS_TOKEN:-change-me}
+      SERVICE_NAME: orders
+      LOG_LEVEL: INFO
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
