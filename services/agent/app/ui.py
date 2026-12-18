@@ -8,6 +8,8 @@ COLORS = {
     "memory_leak": "#8e6cbf",
     "database_unavailable": "#00798c",
     "oom_crash_loop": "#30638e",
+    "config_error": "#c05c1e",
+    "image_pull_failure": "#5b8c5a",
     "unknown": "#888",
 }
 

@@ -62,3 +62,22 @@ def test_unusable_replies_raise(text):
 
 def test_extract_json_returns_an_object():
     assert extract_json('{"a": 1}') == {"a": 1}
+
+
+def test_new_categories_are_accepted():
+    from app.diagnosis import parse_diagnosis
+
+    for category in ("config_error", "image_pull_failure"):
+        assert parse_diagnosis(f'{{"root_cause_category": "{category}", "confidence": 0.8}}').root_cause_category == category
+    assert parse_diagnosis('{"root_cause_category": "Image Pull Failure"}').root_cause_category == "image_pull_failure"
+
+
+def test_plain_text_traceback_counts_as_errors():
+    from app.logs import summarize_logs
+
+    summary = summarize_logs(
+        {"orders-new": ["Traceback (most recent call last):", '  File "/app/app/main.py", line 23, in <module>',
+                        "ValueError: Unknown level: 'VERBOSE'"]}
+    )
+    assert any("ValueError: Unknown level" in line for line in summary["error_samples"])
+    assert not any("line 23" in line for line in summary["error_samples"])

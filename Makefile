@@ -25,7 +25,7 @@ DURATION     ?= 300
         agent-up agent-secret agent-image agent-load agent-deploy agent-logs agent-ui investigate \
         aws-secrets aws-push aws-deploy aws-tunnel aws-status aws-traffic aws-traffic-stop \
         aws-chaos-errors aws-chaos-latency aws-chaos-db-down aws-chaos-reset aws-investigate \
-        aws-grafana-password aws-shell
+        aws-grafana-password aws-shell bench bench-ablation bench-report
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -223,3 +223,18 @@ aws-grafana-password: ## Copy Grafana's admin password on AWS to the clipboard
 
 aws-shell: ## Open a root shell on the node through Session Manager
 	@$(AWS_ENV); aws ssm start-session --region "$$AWS_REGION" --target "$$AWS_INSTANCE_ID"
+
+# --- Phase 5: benchmark (on the AWS deployment) ---------------------------------------------
+# Results go to benchmarks/results/<UTC timestamp>/; RESULTS defaults to the newest one.
+RESULTS ?= $(shell ls -d benchmarks/results/*/ 2>/dev/null | tail -1)
+
+bench: ## Benchmark the agent on AWS: 7 faults x 2 + 3 healthy controls, about 2 h (BENCH_ARGS="--only errors")
+	python3 benchmarks/run_benchmark.py $(BENCH_ARGS)
+
+bench-ablation: ## Re-diagnose saved evidence without runbooks, offline (ABLATION_ARGS="--modes no_rag,rag")
+	@test -n "$(RESULTS)" || { echo "no benchmark results yet: make bench"; exit 1; }
+	services/agent/.venv/bin/python benchmarks/ablation.py $(RESULTS) $(ABLATION_ARGS)
+
+bench-report: ## Summarize a benchmark: results.csv, summary.json, summary.md (RESULTS=<dir>)
+	@test -n "$(RESULTS)" || { echo "no benchmark results yet: make bench"; exit 1; }
+	python3 benchmarks/report.py $(RESULTS)

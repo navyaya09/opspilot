@@ -1,16 +1,22 @@
 """Turns raw pod logs into a compact, errors-first summary for the prompt."""
 
 import json
+import re
 from collections import Counter
 
 from app.sanitize import clean_log_line
 
 PROBE_PATHS = {"/health", "/ready", "/metrics"}
 MAX_LINE = 300
+# Plain-text lines (no JSON, no level) come from crashes before logging was configured: a
+# traceback and its final "SomeError: message" line are errors, not chatter.
+_EXCEPTION_TEXT = re.compile(r"Traceback \(most recent call last\)|\b[A-Z]\w*(?:Error|Exception)\b")
 
 
 def _is_error(record: dict) -> bool:
     status = record.get("status")
+    if "level" not in record and _EXCEPTION_TEXT.search(str(record.get("msg", ""))):
+        return True
     return record.get("level") in ("ERROR", "CRITICAL", "WARNING") or (
         isinstance(status, int) and status >= 500
     )

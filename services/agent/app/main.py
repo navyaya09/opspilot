@@ -51,6 +51,7 @@ def evidence_snapshot(state: InvestigationState) -> dict:
         "k8s": state.get("k8s"),
         "runbooks": [{"name": r["name"], "score": r["score"]} for r in state.get("runbooks", [])],
         "prompt": state.get("prompt"),
+        "llm_usage": state.get("llm_usage"),
     }
 
 

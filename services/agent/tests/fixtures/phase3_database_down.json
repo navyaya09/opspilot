@@ -1,0 +1,167 @@
+{
+ "_source": "Phase 3 end-to-end test on kind: incident #3, diagnosed database_unavailable (0.97)",
+ "name": "ServiceNotReady",
+ "annotations": {
+  "description": "Only 0 replica(s) of orders are ready (readiness probe failing or pods not running).",
+  "summary": "Deployment orders has unavailable replicas"
+ },
+ "starts_at": "2026-12-18T16:46:37.900000+00:00",
+ "logs": {
+  "top_messages": [
+   "142x request GET /products/{product_id} -> 200",
+   "139x INFO \"order created\"",
+   "139x request POST /orders -> 201",
+   "133x request GET /products -> 200",
+   "108x ERROR \"database error\" error=\"(psycopg.OperationalError) connection failed: connection to server at \"postgres\", port 5432 failed: Connection refused\"",
+   "71x WARNING \"readiness check failed\" error=\"(psycopg.OperationalError) connection failed: connection to server at \"postgres\", port 5432 failed: Connection refused\"",
+   "71x request GET /ready -> 503",
+   "36x request GET /products -> 503"
+  ]
+ },
+ "k8s": {
+  "pods": [
+   {
+    "name": "orders-867d4d686b-dsn8k",
+    "phase": "Running",
+    "ready": false,
+    "restarts": 0,
+    "container": "orders",
+    "waiting_reason": null,
+    "last_termination": null,
+    "started_at": "2026-12-18T16:37:43+00:00"
+   },
+   {
+    "name": "orders-867d4d686b-n7npv",
+    "phase": "Running",
+    "ready": false,
+    "restarts": 0,
+    "container": "orders",
+    "waiting_reason": null,
+    "last_termination": null,
+    "started_at": "2026-12-18T16:37:58+00:00"
+   }
+  ],
+  "events": [
+   {
+    "type": "Warning",
+    "reason": "Unhealthy",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Readiness probe failed: HTTP probe failed with statuscode: 503",
+    "count": 24,
+    "last_seen": "2026-12-18T16:45:51+00:00"
+   },
+   {
+    "type": "Warning",
+    "reason": "Unhealthy",
+    "object": "pod/orders-867d4d686b-dsn8k",
+    "message": "Readiness probe failed: HTTP probe failed with statuscode: 503",
+    "count": 23,
+    "last_seen": "2026-12-18T16:45:45+00:00"
+   },
+   {
+    "type": "Warning",
+    "reason": "Unhealthy",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Readiness probe failed: Get \"http://10.244.0.19:8000/ready\": dial tcp 10.244.0.19:8000: connect: connection refused",
+    "count": 2,
+    "last_seen": "2026-12-18T16:38:01+00:00"
+   },
+   {
+    "type": "Warning",
+    "reason": "Unhealthy",
+    "object": "pod/orders-867d4d686b-dsn8k",
+    "message": "Readiness probe failed: Get \"http://10.244.0.18:8000/ready\": dial tcp 10.244.0.18:8000: connect: connection refused",
+    "count": 3,
+    "last_seen": "2026-12-18T16:37:52+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "ScalingReplicaSet",
+    "object": "deployment/orders",
+    "message": "Scaled down replica set orders-5c6b47fb7f from 1 to 0",
+    "count": 1,
+    "last_seen": "2026-12-18T16:38:06+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "Pulled",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Container image \"opspilot-orders:dev\" already present on machine and can be accessed by the pod",
+    "count": 1,
+    "last_seen": "2026-12-18T16:38:00+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "Created",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Container created",
+    "count": 1,
+    "last_seen": "2026-12-18T16:38:00+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "Started",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Container started",
+    "count": 1,
+    "last_seen": "2026-12-18T16:38:00+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "Started",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Container started",
+    "count": 1,
+    "last_seen": "2026-12-18T16:37:59+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "Scheduled",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Successfully assigned opspilot/orders-867d4d686b-n7npv to opspilot-control-plane",
+    "count": 1,
+    "last_seen": "2026-12-18T16:37:58+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "Pulled",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Container image \"postgres:16-alpine\" already present on machine and can be accessed by the pod",
+    "count": 1,
+    "last_seen": "2026-12-18T16:37:58+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "Created",
+    "object": "pod/orders-867d4d686b-n7npv",
+    "message": "Container created",
+    "count": 1,
+    "last_seen": "2026-12-18T16:37:58+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "SuccessfulCreate",
+    "object": "replicaset/orders-867d4d686b",
+    "message": "Created pod: orders-867d4d686b-n7npv",
+    "count": 1,
+    "last_seen": "2026-12-18T16:37:58+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "ScalingReplicaSet",
+    "object": "deployment/orders",
+    "message": "Scaled up replica set orders-867d4d686b from 1 to 2",
+    "count": 1,
+    "last_seen": "2026-12-18T16:37:58+00:00"
+   },
+   {
+    "type": "Normal",
+    "reason": "ScalingReplicaSet",
+    "object": "deployment/orders",
+    "message": "Scaled down replica set orders-5c6b47fb7f from 2 to 1",
+    "count": 1,
+    "last_seen": "2026-12-18T16:37:57+00:00"
+   }
+  ]
+ }
+}

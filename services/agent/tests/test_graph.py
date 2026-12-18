@@ -86,3 +86,30 @@ def test_parse_time_handles_alertmanager_and_prometheus_formats():
     assert parse_time("0001-01-01T00:00:00Z") is None
     assert parse_time(None) is None
     assert parse_time(NOW.isoformat()) == NOW
+
+
+def test_token_usage_is_summed_over_attempts(make_deps):
+    deps = make_deps([diagnosis_json("unknown", 0.3), diagnosis_json("app_errors", 0.9)])
+    result = run(deps)
+
+    usage = result["llm_usage"]
+    assert usage == {"model": "fake-model", "calls": 2, "prompt_tokens": 2000, "cached_prompt_tokens": 0, "completion_tokens": 400}
+    assert deps.reporter.states[0]["llm_usage"]["calls"] == 2
+
+
+def test_groq_client_reports_usage():
+    import httpx
+
+    from app.llm import GroqLLM, new_usage
+
+    def handler(request):
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 3100, "completion_tokens": 420, "prompt_tokens_details": {"cached_tokens": 1024}},
+        })
+
+    llm = GroqLLM("test-key", "openai/gpt-oss-120b", httpx.Client(transport=httpx.MockTransport(handler)))
+    usage = new_usage(llm.model)
+    llm.complete_json("system", "user", usage=usage)
+    llm.complete_json("system", "user", usage=usage)
+    assert usage == {"model": "openai/gpt-oss-120b", "calls": 2, "prompt_tokens": 6200, "cached_prompt_tokens": 2048, "completion_tokens": 840}

@@ -12,10 +12,19 @@ CATEGORIES = (
     "memory_leak",
     "database_unavailable",
     "oom_crash_loop",
+    "config_error",
+    "image_pull_failure",
     "unknown",
 )
 Category = Literal[
-    "app_errors", "high_latency", "memory_leak", "database_unavailable", "oom_crash_loop", "unknown"
+    "app_errors",
+    "high_latency",
+    "memory_leak",
+    "database_unavailable",
+    "oom_crash_loop",
+    "config_error",
+    "image_pull_failure",
+    "unknown",
 ]
 
 
@@ -106,9 +115,17 @@ Use only the evidence you are given. Classify the root cause as exactly one of:
   OOM-killed.
 - database_unavailable: the application cannot reach its database (connection errors in logs,
   readiness probes failing, HTTP 503 "database unavailable").
-- oom_crash_loop: containers are being killed or restarted (OOMKilled, exit code 137,
-  CrashLoopBackOff, rising restart counts).
-- unknown: the evidence does not support any category.
+- oom_crash_loop: containers are killed for exceeding their memory limit (OOMKilled, exit code
+  137) and restarted; restart counts rise and CrashLoopBackOff may follow.
+- config_error: containers exit right after starting because of invalid configuration or a
+  startup exception (termination reason Error, exit code 1, CrashLoopBackOff, an exception such
+  as ValueError or KeyError in the logs), with memory far below the limit. Often only the pods
+  of a new rollout are affected while the previous pods keep serving.
+- image_pull_failure: new pods cannot start because their container image cannot be pulled
+  (ErrImagePull, ImagePullBackOff, "not found" or "manifest unknown" in events), typically after
+  a deploy with a wrong image name or tag; pods of the previous version keep serving.
+- unknown: the evidence does not support any category (including when everything looks
+  healthy).
 
 Reply with one JSON object and nothing else:
 {

@@ -188,6 +188,7 @@ make down      # delete the cluster
 | `PodRestarting` | any container in `opspilot` restarted in the last 10m | `make chaos-leak` (OOM kill) |
 | `ServiceNotReady` | a Deployment has fewer ready replicas than desired, for 2m | `make chaos-db-down` |
 | `MemoryGrowing` | an orders process grows by more than 1 MiB/min, for 5m | `make chaos-leak` |
+| `ImagePullFailing` | a container waits with `ErrImagePull` / `ImagePullBackOff`, for 1m | a rollout with a missing image tag (benchmark scenario `bad_image`) |
 
 The error and latency alerts are computed from user traffic, so keep requests flowing while you
 experiment. Probes, scrapes and admin calls are excluded.
@@ -232,7 +233,8 @@ flowchart TD
   alert firing (name + fingerprint + start time) becomes exactly one incident, so Alertmanager's
   repeat notifications are ignored.
 - **Diagnosis:** `root_cause_category` (`app_errors`, `high_latency`, `memory_leak`,
-  `database_unavailable`, `oom_crash_loop` or `unknown`), `summary`, `confidence` (0-1),
+  `database_unavailable`, `oom_crash_loop`, `config_error`, `image_pull_failure` or `unknown`),
+  `summary`, `confidence` (0-1),
   `evidence`, `suggested_fix` and `runbook_used`. If confidence is below 0.6, the agent looks
   again once over a 60-minute window before reporting.
 - **Fair by design:** the agent never sees the fault-injection settings. It doesn't query the

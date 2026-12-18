@@ -29,6 +29,7 @@ from app.diagnosis import (
     parse_diagnosis,
     retry_prompt,
 )
+from app.llm import new_usage
 from app.logs import summarize_logs
 from app.prometheus import evidence_queries, summarize_series
 from app.prompt import build_user_prompt
@@ -38,6 +39,10 @@ from app.sanitize import clean_labels, scrub_text
 logger = logging.getLogger("agent.graph")
 
 MAX_ATTEMPTS = 2  # the first look plus one wider look
+# Warning events last seen earlier than this before the alert (a probe failing while a pod started
+# up, a rollout an hour ago) describe history, not the incident, and must not steer retrieval.
+# Alerts fire 1-2 minutes after a fault starts, and ongoing warnings keep refreshing last_seen.
+EVENT_LOOKBACK = timedelta(minutes=3)
 
 
 class InvestigationState(TypedDict, total=False):
@@ -55,6 +60,7 @@ class InvestigationState(TypedDict, total=False):
     k8s: dict
     runbooks: list[dict]
     prompt: str
+    llm_usage: dict  # model, calls and tokens over all diagnose attempts
     diagnosis: dict
     report: dict
     trace: Annotated[list[str], operator.add]  # nodes visited, in order
@@ -175,20 +181,35 @@ def gather_k8s(state: InvestigationState, deps: Deps) -> dict:
     return {"k8s": {"deployment": deployment, "pods": pods, "events": events}, "trace": ["gather_k8s"]}
 
 
-def retrieve_runbooks(state: InvestigationState, deps: Deps) -> dict:
+def retrieval_query(state: InvestigationState) -> list[tuple[str, float]]:
+    """Weighted query fields for runbook retrieval, strongest signals first.
+
+    Normal events (Scheduled, Pulled, Started...) are routine lifecycle noise and are left out;
+    so are Warning events from well before the alert.
+    """
     k8s, logs = state.get("k8s", {}), state.get("logs", {})
     pods = k8s.get("pods", [])
-    query = " ".join(
-        [
-            state["name"],
-            *state.get("annotations", {}).values(),
-            *logs.get("top_messages", []),
-            *[(p.get("last_termination") or {}).get("reason") or "" for p in pods],
-            *[p.get("waiting_reason") or "" for p in pods],
-            *[f'{e["reason"]} {e["message"]}' for e in k8s.get("events", [])],
-        ]
-    )
-    hits = deps.runbooks.search(query, top_k=2)
+    starts_at = parse_time(state.get("starts_at"))
+    since = starts_at - EVENT_LOOKBACK if starts_at else None
+    warnings = [
+        e
+        for e in k8s.get("events", [])
+        if e.get("type") == "Warning"
+        and (since is None or (parse_time(e.get("last_seen")) or since) >= since)
+    ]
+    reasons = [(p.get("last_termination") or {}).get("reason") or "" for p in pods]
+    reasons += [p.get("waiting_reason") or "" for p in pods]
+    return [
+        (state["name"], 3.0),  # the alert name is the strongest prior ("Typical alerts" in runbooks)
+        (" ".join(state.get("annotations", {}).values()), 1.0),  # generic prose: "service", "failed"
+        (" ".join(reasons), 2.0),
+        (" ".join(logs.get("top_messages", [])), 2.0),
+        (" ".join(f'{e["reason"]} {e["message"]}' for e in warnings), 1.0),
+    ]
+
+
+def retrieve_runbooks(state: InvestigationState, deps: Deps) -> dict:
+    hits = deps.runbooks.search(retrieval_query(state), top_k=2)
     return {
         "runbooks": [
             {"name": rb.name, "title": rb.title, "score": round(score, 2), "text": rb.text}
@@ -200,13 +221,14 @@ def retrieve_runbooks(state: InvestigationState, deps: Deps) -> dict:
 
 def diagnose(state: InvestigationState, deps: Deps) -> dict:
     prompt = scrub_text(build_user_prompt(state, deps.settings.namespace))
+    usage = dict(state.get("llm_usage") or new_usage(deps.llm.model))
     try:
-        reply = deps.llm.complete_json(SYSTEM_PROMPT, prompt)
+        reply = deps.llm.complete_json(SYSTEM_PROMPT, prompt, usage=usage)
         try:
             diagnosis = parse_diagnosis(reply)
         except DiagnosisParseError as exc:  # ask once for a corrected answer
             diagnosis = parse_diagnosis(
-                deps.llm.complete_json(SYSTEM_PROMPT, f"{prompt}\n\n{retry_prompt(str(exc))}")
+                deps.llm.complete_json(SYSTEM_PROMPT, f"{prompt}\n\n{retry_prompt(str(exc))}", usage=usage)
             )
     except DiagnosisParseError as exc:
         diagnosis = fallback_diagnosis(f"unparseable LLM reply ({exc})")
@@ -217,6 +239,7 @@ def diagnose(state: InvestigationState, deps: Deps) -> dict:
         "diagnosis": diagnosis.model_dump(),
         "attempts": state.get("attempts", 0) + 1,
         "prompt": prompt,
+        "llm_usage": usage,
         "trace": ["diagnose"],
     }
 

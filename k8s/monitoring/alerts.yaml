@@ -65,6 +65,21 @@ spec:
             summary: "Deployment {{ $labels.deployment }} has unavailable replicas"
             description: "Only {{ $value }} replica(s) of {{ $labels.deployment }} are ready (readiness probe failing or pods not running)."
 
+        - alert: ImagePullFailing
+          # A rollout whose image can't be pulled (wrong tag, missing image, expired pull secret).
+          # The rolling update keeps the old pods serving, so no error or readiness alert fires.
+          expr: |
+            max by (namespace, pod, container, reason) (
+              kube_pod_container_status_waiting_reason{namespace="opspilot", reason=~"ErrImagePull|ImagePullBackOff"}
+            ) > 0
+          for: 1m
+          labels:
+            team: opspilot # routes the alert to the OpsPilot agent
+            severity: warning
+          annotations:
+            summary: "Container {{ $labels.container }} in {{ $labels.pod }} can't pull its image"
+            description: "The container has been waiting with {{ $labels.reason }} for over a minute; the rollout is stuck."
+
         - alert: MemoryGrowing
           # Sustained growth above 1 MiB/minute: healthy Python processes plateau, leaks don't.
           expr: deriv(process_resident_memory_bytes{namespace="opspilot", job="orders"}[5m]) > 1048576 / 60

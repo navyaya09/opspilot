@@ -15,6 +15,8 @@ from tests.conftest import ALERT, RUNBOOKS, diagnosis_json
         ("PodRestarting OOMKilled exit code 137 restarts", "oom-crash-loop.md"),
         ("MemoryGrowing resident memory keeps growing", "memory-leak.md"),
         ("HighLatency p95 latency above 1s slow duration_ms", "high-latency.md"),
+        ("ImagePullFailing ImagePullBackOff ErrImagePull Failed to pull image not found", "image-pull-failure.md"),
+        ("PodRestarting Error exit code 1 CrashLoopBackOff ValueError: Unknown level traceback", "config-error.md"),
     ],
 )
 def test_bm25_retrieves_the_matching_runbook(query, expected):

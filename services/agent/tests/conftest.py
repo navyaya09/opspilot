@@ -118,11 +118,15 @@ class FakeLLM:
         self.replies = list(replies)
         self.calls: list[tuple[str, str]] = []
 
-    def complete_json(self, system: str, user: str) -> str:
+    def complete_json(self, system: str, user: str, usage: dict | None = None) -> str:
         self.calls.append((system, user))
         reply = self.replies.pop(0) if self.replies else diagnosis_json("unknown", 0.1)
         if isinstance(reply, Exception):
             raise reply
+        if usage is not None:  # pretend every call reads 1000 tokens and writes 200
+            usage["calls"] += 1
+            usage["prompt_tokens"] += 1000
+            usage["completion_tokens"] += 200
         return reply
 
 
