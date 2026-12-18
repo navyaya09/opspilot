@@ -11,4 +11,5 @@ budget_email = "you@example.com"
 # ecr_keep_images      = 5
 # enable_github_deploy = true
 # github_repository    = "navyaya09/opspilot"
+# github_repository_ids = "280945375/1502161022" # "<owner_id>/<repo_id>", see variables.tf
 # github_branch        = "main"

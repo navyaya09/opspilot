@@ -1,6 +1,16 @@
 # GitHub Actions -> AWS without stored keys: the workflow exchanges its OIDC token for short-lived
 # credentials of this role. Only workflows on var.github_branch of var.github_repository qualify.
 
+locals {
+  github_owner = split("/", var.github_repository)[0]
+  github_name  = split("/", var.github_repository)[1]
+  # e.g. repo:navyaya09@280945375/opspilot@1502161022:ref:refs/heads/main
+  github_oidc_subject = (var.github_repository_ids == ""
+    ? "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}"
+    : "repo:${local.github_owner}@${split("/", var.github_repository_ids)[0]}/${local.github_name}@${split("/", var.github_repository_ids)[1]}:ref:refs/heads/${var.github_branch}"
+  )
+}
+
 resource "aws_iam_openid_connect_provider" "github" {
   count = var.enable_github_deploy ? 1 : 0
 
@@ -25,7 +35,7 @@ data "aws_iam_policy_document" "github_assume" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:ref:refs/heads/${var.github_branch}"]
+      values   = [local.github_oidc_subject]
     }
   }
 }

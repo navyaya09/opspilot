@@ -92,6 +92,23 @@ variable "github_repository" {
   default     = "navyaya09/opspilot"
 }
 
+variable "github_repository_ids" {
+  description = <<-EOT
+    Numeric GitHub IDs of the repository as "<owner_id>/<repo_id>". GitHub's OIDC tokens now carry
+    them in the subject (repo:<owner>@<owner_id>/<name>@<repo_id>:ref:...), so a repository that is
+    deleted and re-created under the same name cannot assume the role. Look them up with
+      curl -s https://api.github.com/repos/<owner>/<name> | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s/%s" % (d["owner"]["id"], d["id"]))'
+    Set to "" to trust the older name-only subject (repo:<owner>/<name>:ref:...).
+  EOT
+  type        = string
+  default     = "280945375/1502161022"
+
+  validation {
+    condition     = var.github_repository_ids == "" || can(regex("^[0-9]+/[0-9]+$", var.github_repository_ids))
+    error_message = "github_repository_ids must be \"<owner_id>/<repo_id>\" (numbers) or \"\"."
+  }
+}
+
 variable "github_branch" {
   description = "Only workflows running on this branch may assume the deploy role."
   type        = string

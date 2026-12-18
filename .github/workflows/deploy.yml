@@ -5,7 +5,8 @@ name: Deploy to AWS
 #
 # AWS access is OpenID Connect only: GitHub issues a short-lived token for this run and AWS trades
 # it for temporary credentials of the opspilot-github-deploy role (infra/terraform/github_oidc.tf),
-# which trusts only repo navyaya09/opspilot on refs/heads/main. No AWS keys are stored in GitHub.
+# which trusts only repo navyaya09/opspilot (matched by its immutable GitHub IDs) on
+# refs/heads/main. No AWS keys are stored in GitHub.
 #
 # Repository variables (Settings > Secrets and variables > Actions > Variables), none secret:
 #   AWS_DEPLOY_ROLE_ARN, AWS_REGION, AWS_INSTANCE_ID, AWS_DEPLOY_BUCKET, ECR_REGISTRY
@@ -52,12 +53,12 @@ jobs:
           done
           [ -n "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ] || { echo "::error::repository variable AWS_DEPLOY_ROLE_ARN is not set"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ env.TAG }} # exactly the commit CI tested
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           role-session-name: opspilot-deploy-${{ github.run_id }}
@@ -66,10 +67,10 @@ jobs:
       - name: Log in to ECR
         uses: aws-actions/amazon-ecr-login@v2
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build and push orders
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: services/orders
           platforms: linux/amd64 # the EC2 instance is x86_64
@@ -80,7 +81,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=orders
 
       - name: Build and push agent
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: services/agent
           platforms: linux/amd64
