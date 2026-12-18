@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Only budget_email is required.
+
+budget_email = "you@example.com"
+
+# Optional overrides (defaults shown):
+# region               = "ap-south-1"
+# availability_zone    = "ap-south-1a"
+# instance_type        = "m7i-flex.large"
+# root_volume_size_gb  = 30
+# budget_limit_usd     = 10
+# ecr_keep_images      = 5
+# enable_github_deploy = true
+# github_repository    = "navyaya09/opspilot"
+# github_branch        = "main"

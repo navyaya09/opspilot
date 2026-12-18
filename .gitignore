@@ -8,3 +8,9 @@ __pycache__/
 .pytest_cache/
 *.db
 .env
+
+# Terraform
+.terraform/
+*.tfstate*
+terraform.tfvars
+*.tfplan

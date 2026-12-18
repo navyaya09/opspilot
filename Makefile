@@ -22,10 +22,13 @@ DURATION     ?= 300
 .DEFAULT_GOAL := help
 .PHONY: help tools up down cluster image load monitoring deploy seed traffic \
         chaos-errors chaos-latency chaos-leak chaos-db-down chaos-reset status urls \
-        agent-up agent-secret agent-image agent-load agent-deploy agent-logs agent-ui investigate
+        agent-up agent-secret agent-image agent-load agent-deploy agent-logs agent-ui investigate \
+        aws-secrets aws-push aws-deploy aws-tunnel aws-status aws-traffic aws-traffic-stop \
+        aws-chaos-errors aws-chaos-latency aws-chaos-db-down aws-chaos-reset aws-investigate \
+        aws-grafana-password aws-shell
 
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 tools: ## Check that docker, kind, kubectl and helm are installed
 	@for t in docker kind kubectl helm; do \
@@ -155,3 +158,68 @@ urls: ## Print the local URLs
 	@echo "  Grafana       http://localhost:3000      (admin / opspilot) -> dashboard 'OpsPilot · Orders service'"
 	@echo "  Prometheus    http://localhost:9090/alerts"
 	@echo ""
+
+# --- Phase 4: AWS (k3s on EC2, infrastructure in infra/terraform) ---------------------------
+# Images are built and pushed by GitHub Actions (.github/workflows/deploy.yml), never on this Mac.
+# Everything below talks to the node over SSM: the instance has no inbound ports and no SSH.
+# Instance, region, bucket and registry come from `terraform output` (scripts/aws-env.sh).
+
+AWS_ENV := eval "$$(scripts/aws-env.sh)"
+AWS_OPS := scripts/aws-ops.sh
+
+aws-secrets: ## Copy the agent's keys from .env to SSM Parameter Store (values never printed)
+	@$(AWS_ENV); python3 scripts/env_to_ssm.py .env /opspilot/agent "$$AWS_REGION" $(AGENT_ENV_KEYS)
+	@echo "applied to the cluster on the next deploy (make aws-deploy)"
+
+aws-push: ## Have GitHub Actions build, push (ECR) and deploy the head of main; nothing builds here
+	@if command -v gh >/dev/null 2>&1; then \
+	  gh workflow run deploy.yml --ref main && echo "started 'Deploy to AWS' for main"; \
+	  sleep 5; gh run watch "$$(gh run list --workflow deploy.yml --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status; \
+	else \
+	  echo "Images are built by GitHub Actions on every push to main (after CI passes)."; \
+	  echo "To run it without a push: GitHub > Actions > 'Deploy to AWS' > Run workflow (branch main),"; \
+	  echo "or install the GitHub CLI (brew install gh) and re-run make aws-push."; \
+	fi
+
+aws-deploy: ## Deploy images CI already pushed: make aws-deploy [TAG=<git sha>] (default: newest in ECR)
+	@$(AWS_ENV); tag="$(TAG)"; \
+	if [ -z "$$tag" ]; then \
+	  tag=$$(aws ecr describe-images --region "$$AWS_REGION" --repository-name opspilot-agent \
+	    --query 'sort_by(imageDetails, &imagePushedAt)[-1].imageTags[0]' --output text); \
+	fi; \
+	if [ -z "$$tag" ] || [ "$$tag" = None ]; then echo "no images in ECR yet: push to main or run make aws-push"; exit 1; fi; \
+	scripts/aws-deploy.sh "$$tag"
+
+aws-tunnel: ## Forward orders, Grafana, agent and Prometheus to localhost over SSM (Ctrl-C to stop)
+	@$(AWS_ENV); scripts/aws-tunnel.sh "$$AWS_INSTANCE_ID" "$$AWS_REGION"
+
+aws-status: ## Release, pods, chaos state, firing alerts and latest incidents on AWS
+	@$(AWS_OPS) status
+
+aws-traffic: ## Send steady traffic on the node for DURATION seconds (default 300), in the background
+	@$(AWS_OPS) traffic $(DURATION)
+
+aws-traffic-stop: ## Stop the background traffic on the node
+	@$(AWS_OPS) traffic-stop
+
+aws-chaos-errors: ## AWS: make ERROR_RATE (default 0.5) of requests fail with 500
+	@$(AWS_OPS) chaos '{"error_rate": $(ERROR_RATE)}'
+
+aws-chaos-latency: ## AWS: add LATENCY_MS (default 1500) of latency
+	@$(AWS_OPS) chaos '{"latency_ms": $(LATENCY_MS)}'
+
+aws-chaos-db-down: ## AWS: simulate a database outage
+	@$(AWS_OPS) chaos '{"db_down": true}'
+
+aws-chaos-reset: ## AWS: clear all faults
+	@$(AWS_OPS) chaos reset
+
+aws-investigate: ## AWS: investigate an alert now: make aws-investigate ALERT=HighErrorRate
+	@test -n "$(ALERT)" || { echo "usage: make aws-investigate ALERT=<AlertName>"; exit 2; }
+	@OPS_TIMEOUT=600 $(AWS_OPS) investigate "$(ALERT)"
+
+aws-grafana-password: ## Copy Grafana's admin password on AWS to the clipboard
+	@$(AWS_OPS) grafana-password | pbcopy && echo "Grafana admin password copied to the clipboard (user: admin)"
+
+aws-shell: ## Open a root shell on the node through Session Manager
+	@$(AWS_ENV); aws ssm start-session --region "$$AWS_REGION" --target "$$AWS_INSTANCE_ID"

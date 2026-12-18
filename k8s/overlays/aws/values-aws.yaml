@@ -1,0 +1,21 @@
+# kube-prometheus-stack overrides for k3s on EC2, applied on top of k8s/monitoring/values.yaml.
+# NodePorts stay as they are: the security group has no inbound rules, so they are reachable
+# only from the node itself, i.e. through `make aws-tunnel` (SSM port forwarding).
+
+grafana:
+  # No committed password on AWS: deploy-remote.sh creates this Secret with a random password.
+  # Read it with `make aws-grafana-password`.
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    retentionSize: 4GB # bounded, on a 30 GB root disk
+
+defaultRules:
+  disabled:
+    # EC2 instances sync with the Amazon Time Sync Service, so this alert is meaningful again.
+    NodeClockNotSynchronising: false

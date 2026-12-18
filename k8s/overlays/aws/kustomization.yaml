@@ -1,0 +1,34 @@
+# AWS (k3s on EC2) overlay: the same manifests as kind, plus what differs on AWS.
+#
+#   - Images come from ECR. __ECR_REGISTRY__ and __IMAGE_TAG__ are placeholders that
+#     scripts/aws-bundle.sh replaces with the registry and the git SHA that CI pushed.
+#   - The dev Secret with committed passwords (k8s/secret.yaml) is left out: deploy-remote.sh
+#     creates opspilot-secrets on the node with random values (once; later deploys keep them).
+#   - Pods pull with the ecr-pull Secret, which a systemd timer on the node refreshes every 6h.
+#
+# The base files are listed one by one because this overlay lives inside k8s/ (kustomize refuses
+# `../..` as a base: cycle). Render with:
+#   kubectl kustomize --load-restrictor LoadRestrictionsNone k8s/overlays/aws
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../namespace.yaml
+  - ../../postgres.yaml
+  - ../../orders.yaml
+  - ../../agent    # RBAC, config and the agent
+images:
+  - name: opspilot-orders
+    newName: __ECR_REGISTRY__/opspilot-orders
+    newTag: __IMAGE_TAG__
+  - name: opspilot-agent
+    newName: __ECR_REGISTRY__/opspilot-agent
+    newTag: __IMAGE_TAG__
+patches:
+  - target:
+      kind: Deployment
+      name: orders|opspilot-agent
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value:
+          - name: ecr-pull

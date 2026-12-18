@@ -1,0 +1,72 @@
+#!/bin/bash
+# First-boot setup of the OpsPilot k3s node. Log: /var/log/opspilot-bootstrap.log
+set -euxo pipefail
+exec > >(tee -a /var/log/opspilot-bootstrap.log) 2>&1
+
+# --- SSM agent: preinstalled on Ubuntu AMIs as a snap; install it if missing, keep it running ---
+if ! snap list amazon-ssm-agent >/dev/null 2>&1; then
+  snap install amazon-ssm-agent --classic
+fi
+systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service
+
+# --- AWS CLI: ECR login, deploy bundles from S3, agent settings from Parameter Store ---
+snap install aws-cli --classic
+
+# --- k3s: Traefik disabled (nothing is exposed; access is via SSM port forwarding) ---
+curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL="${k3s_channel}" INSTALL_K3S_EXEC="server --disable traefik" sh -
+until /usr/local/bin/kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml get nodes >/dev/null 2>&1; do sleep 3; done
+
+# --- Helm ---
+curl -fsSL "https://get.helm.sh/helm-v${helm_version}-linux-amd64.tar.gz" | tar -xz -C /tmp linux-amd64/helm
+install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+rm -rf /tmp/linux-amd64
+
+# --- ECR pull secret: ECR tokens expire after 12 h, so refresh the "ecr-pull" Secret every 6 h.
+# The token is piped straight into kubectl and never printed. ---
+cat > /usr/local/bin/opspilot-ecr-refresh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+kubectl get namespace opspilot >/dev/null 2>&1 || exit 0
+aws ecr get-login-password --region "${region}" | python3 -c '
+import base64, json, sys
+registry, token = sys.argv[1], sys.stdin.read().strip()
+auth = base64.b64encode(("AWS:" + token).encode()).decode()
+config = json.dumps({"auths": {registry: {"auth": auth}}})
+print(json.dumps({
+    "apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/dockerconfigjson",
+    "metadata": {"name": "ecr-pull", "namespace": "opspilot"},
+    "data": {".dockerconfigjson": base64.b64encode(config.encode()).decode()},
+}))' "${registry}" | kubectl apply -f - >/dev/null
+echo "ecr-pull secret refreshed"
+SCRIPT
+chmod 0755 /usr/local/bin/opspilot-ecr-refresh
+
+cat > /etc/systemd/system/opspilot-ecr-refresh.service <<'UNIT'
+[Unit]
+Description=Refresh the OpsPilot ECR pull secret
+After=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/opspilot-ecr-refresh
+UNIT
+
+cat > /etc/systemd/system/opspilot-ecr-refresh.timer <<'UNIT'
+[Unit]
+Description=Refresh the OpsPilot ECR pull secret every 6 hours
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now opspilot-ecr-refresh.timer
+
+mkdir -p /opt/opspilot/releases
+touch /var/lib/opspilot-bootstrap-done
+echo "OpsPilot bootstrap complete"
