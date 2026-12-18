@@ -1,0 +1,17 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: orders
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: orders
+    app.kubernetes.io/part-of: opspilot
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders
+  endpoints:
+    # Prometheus scrapes every pod behind the Service (job="orders"), labelling series by pod.
+    - port: http
+      path: /metrics
+      interval: 15s

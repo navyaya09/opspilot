@@ -12,6 +12,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
     # Not published to the host to avoid clashing with a local Postgres.
     # Uncomment to connect with psql from your machine:
     # ports:

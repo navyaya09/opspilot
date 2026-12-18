@@ -39,6 +39,7 @@ def ready() -> JSONResponse:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
     try:
+        db.init_schema()  # no-op once done; finishes setup if the DB was down at startup
         with db.engine.connect() as conn:
             conn.execute(text("SELECT 1"))
     except SQLAlchemyError as exc:

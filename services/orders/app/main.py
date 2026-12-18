@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.routing import Match
 
 from app import db, models  # noqa: F401  (models registers the tables on Base.metadata)
@@ -27,11 +28,17 @@ _EXEMPT_PATHS = {"/health", "/ready", "/metrics"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    db.Base.metadata.create_all(bind=db.engine)
-    logger.info(
-        "service started",
-        extra={"database": db.engine.url.render_as_string(hide_password=True)},
-    )
+    database = db.engine.url.render_as_string(hide_password=True)
+    try:
+        db.init_schema()
+        logger.info("service started", extra={"database": database})
+    except SQLAlchemyError as exc:
+        # Start anyway: /health stays up, /ready reports 503 and retries the schema setup,
+        # so the service recovers by itself once the database is back (no crash loop).
+        logger.warning(
+            "service started without database; will retry from /ready",
+            extra={"database": database, "error": str(exc).splitlines()[0]},
+        )
     yield
     logger.info("service stopping")
 

@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - servicemonitor.yaml
+  - alerts.yaml
+configMapGenerator:
+  # Grafana's dashboard sidecar loads every ConfigMap labelled grafana_dashboard=1 in its namespace.
+  - name: opspilot-orders-dashboard
+    namespace: monitoring
+    files:
+      - grafana-dashboard.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
+        app.kubernetes.io/part-of: opspilot

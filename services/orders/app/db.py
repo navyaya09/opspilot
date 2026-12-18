@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -37,6 +37,27 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 class Base(DeclarativeBase):
     pass
+
+
+# Arbitrary key for the Postgres advisory lock that serialises schema creation.
+_SCHEMA_LOCK_KEY = 74_250_001
+_schema_ready = False
+
+
+def init_schema() -> None:
+    """Create missing tables. Safe when several replicas start at once; a no-op once it succeeded.
+
+    Raises SQLAlchemyError if the database is unreachable, so callers can retry later.
+    """
+    global _schema_ready
+    if _schema_ready:
+        return
+    with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            # Concurrent CREATE TABLE IF NOT EXISTS can still collide in Postgres; take turns.
+            conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _SCHEMA_LOCK_KEY})
+        Base.metadata.create_all(conn)
+    _schema_ready = True
 
 
 def get_db() -> Iterator[Session]:

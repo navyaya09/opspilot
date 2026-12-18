@@ -1,0 +1,48 @@
+# kube-prometheus-stack values for the local kind cluster.
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090 # localhost:9090 via kind-config.yaml
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 2d
+    # Pick up every ServiceMonitor / PodMonitor / PrometheusRule in the cluster, not only the
+    # ones labelled with this Helm release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+
+grafana:
+  adminPassword: opspilot # local development only
+  service:
+    type: NodePort
+    nodePort: 30300 # localhost:3000 via kind-config.yaml
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+
+# Built-in alerts that are false positives on a local kind cluster. Removing them keeps the
+# alert stream clean for the Phase 3 agent.
+defaultRules:
+  disabled:
+    # The kind node has no NTP daemon, so node_timex_sync_status is always 0.
+    NodeClockNotSynchronising: true
+    # Trips on occasional skipped evaluations when Docker Desktop's VM is short on CPU/memory.
+    PrometheusMissingRuleEvaluations: true
+
+# kind's control-plane components don't expose metrics to Prometheus; scraping them would only
+# produce permanent TargetDown alerts.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

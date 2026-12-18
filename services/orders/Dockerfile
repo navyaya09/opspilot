@@ -7,9 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Unprivileged user; it owns /app so the default SQLite file can be created there.
-RUN groupadd --system app \
-    && useradd --system --gid app --home-dir /app --no-create-home app \
+# Unprivileged user with a fixed numeric UID (Kubernetes runAsNonRoot can only verify numeric
+# users). It owns /app so the default SQLite file can be created there.
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home-dir /app --no-create-home app \
     && chown app:app /app
 
 COPY requirements.txt .
@@ -17,7 +18,7 @@ RUN pip install -r requirements.txt
 
 COPY app ./app
 
-USER app
+USER 10001:10001
 EXPOSE 8000
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \

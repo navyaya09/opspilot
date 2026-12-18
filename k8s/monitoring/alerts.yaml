@@ -1,0 +1,73 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orders-alerts
+  namespace: opspilot
+  labels:
+    app.kubernetes.io/name: orders
+    app.kubernetes.io/part-of: opspilot
+spec:
+  groups:
+    - name: opspilot.orders
+      rules:
+        # User-facing traffic only: kubelet probes, Prometheus scrapes and the chaos admin API are
+        # excluded so they can't dilute (or inflate) the ratios.
+        - alert: HighErrorRate
+          expr: |
+            (
+              sum(rate(http_requests_total{namespace="opspilot", job="orders", status=~"5..", path!~"/health|/ready|/metrics|/admin/.*"}[1m]))
+              /
+              sum(rate(http_requests_total{namespace="opspilot", job="orders", path!~"/health|/ready|/metrics|/admin/.*"}[1m]))
+            ) > 0.05
+          for: 1m
+          labels:
+            severity: critical
+            service: orders
+          annotations:
+            summary: Orders service 5xx error rate is above 5%
+            description: "{{ $value | humanizePercentage }} of orders requests failed over the last minute."
+
+        - alert: HighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="opspilot", job="orders", path!~"/health|/ready|/metrics|/admin/.*"}[2m]))
+            ) > 1
+          for: 2m
+          labels:
+            severity: warning
+            service: orders
+          annotations:
+            summary: Orders service p95 latency is above 1s
+            description: "p95 latency is {{ $value | humanizeDuration }}."
+
+        - alert: PodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="opspilot"}[10m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Container {{ $labels.container }} in {{ $labels.pod }} restarted"
+            description: "{{ $value | printf \"%.0f\" }} restart(s) in the last 10 minutes (crash, OOM kill or failed liveness probe)."
+
+        - alert: ServiceNotReady
+          # Aggregated so the alert carries only namespace + deployment, not the labels of the
+          # kube-state-metrics pod that exports these series (which would point at the wrong pod).
+          expr: |
+            sum by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="opspilot"})
+              < sum by (namespace, deployment) (kube_deployment_spec_replicas{namespace="opspilot"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Deployment {{ $labels.deployment }} has unavailable replicas"
+            description: "Only {{ $value }} replica(s) of {{ $labels.deployment }} are ready (readiness probe failing or pods not running)."
+
+        - alert: MemoryGrowing
+          # Sustained growth above 1 MiB/minute: healthy Python processes plateau, leaks don't.
+          expr: deriv(process_resident_memory_bytes{namespace="opspilot", job="orders"}[5m]) > 1048576 / 60
+          for: 5m
+          labels:
+            severity: warning
+            service: orders
+          annotations:
+            summary: "Memory of {{ $labels.pod }} keeps growing"
+            description: "Resident memory is growing by {{ $value | humanize1024 }}B/s; the pod will be OOM-killed at its 256Mi limit."
